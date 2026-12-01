@@ -2068,6 +2068,9 @@ $("chatLog").onclick = e => {
    사이트 업데이트 내역 — 새로 바꿀 때마다 맨 위에 추가하세요
    ════════════════════════════════════════════════ */
 const CHANGELOG = [
+  { v:"2026-12-01", title:"투표 링크 고침", date:"2026-12-01", items:[
+    "메신저·한글에 붙여 넣은 투표 주소가 바뀌어 ‘투표를 찾을 수 없어요’가 뜨던 문제를 고쳤어요.",
+    "투표 창의 <b>주소 복사</b>·QR이 새 주소로 바뀌었어요. 이미 나눠 준 주소도 웬만하면 찾아서 열려요." ]},
   { v:"2026-11-26f", title:"투표 · 기타(직접 쓰기) 선택지", date:"2026-11-26", items:[
     "투표를 만들 때 <b>✏️ 기타 (직접 쓰기)</b> 선택지를 넣을 수 있어요. 고를 게 없으면 ‘기타’를 누르고 짧게 직접 적어요.",
     "마감 후 결과에서 기타 표 수와 함께 <b>적은 내용이 모여</b> 보여요." ]},
@@ -2595,7 +2598,8 @@ function demoApply(up){
 const DB = {
   init(){ if (!TVDEMO && !fdb){ if (!firebase.apps.length) firebase.initializeApp(firebaseConfig); fdb = firebase.database(); } },
   TS(){ return TVDEMO ? Date.now() : firebase.database.ServerValue.TIMESTAMP; },
-  key(){ return TVDEMO ? "v" + Date.now().toString(36) + Math.random().toString(36).slice(2,5) : fdb.ref(TV_ROOT).push().key; },
+  key(){ let r = ""; while (r.length < 6) r += Math.random().toString(36).slice(2); return "v" + Date.now().toString(36) + r.slice(0, 6); },
+  async get(path){ if (TVDEMO) return demoGet(path); const s = await fdb.ref(path).once("value"); return s.val(); },
   async update(up){ if (TVDEMO) return demoApply(up); await fdb.ref().update(up); },
   async push(path, val){
     if (TVDEMO){ demoApply({ [path + "/b" + Date.now() + Math.random().toString(36).slice(2,6)]: val }); return; }
@@ -2688,7 +2692,9 @@ function resultBars(st){
 }
 const progress = st => `<div class="tv-prog"><div class="tv-track"><div class="tv-fill" style="width:${st.total ? Math.min(100, st.voted / st.total * 100) : 0}%"></div></div><span><b>${st.voted}</b> / ${st.total}명 참여</span></div>`;
 const ideaProgress = n => `<div class="tv-prog"><span>💡 지금까지 의견 <b>${n}</b>개</span></div>`;
-const studentUrl = id => location.origin + location.pathname + "?vote=" + encodeURIComponent(id);
+const toHex = id => [...new TextEncoder().encode(id)].map(b => b.toString(16).padStart(2, "0")).join("");
+const fromHex = h => { try { return new TextDecoder().decode(new Uint8Array((h.match(/[0-9a-f]{2}/gi) || []).map(x => parseInt(x, 16)))); } catch(x){ return ""; } };
+const studentUrl = id => location.origin + location.pathname + (/^[A-Za-z0-9]+$/.test(id) ? "?vote=" + id : "?v=" + toHex(id));
 
 /* ════════════════════════════════════════════════
    선생님 화면 (아카이브 안 '투표' 탭)
@@ -3147,20 +3153,30 @@ document.addEventListener("keydown", ev => { if (ev.key === "Escape" && q("#tvMo
 /* ════════════════════════════════════════════════
    투표 화면 (?vote=투표ID) — 학생·교직원 모두 비밀번호 없이 열림
    ════════════════════════════════════════════════ */
-const VID = new URLSearchParams(location.search).get("vote");
-window.TV_STUDENT = !!VID;
-if (VID){
+const QS = new URLSearchParams(location.search);
+const RAW_VID = QS.get("v") ? fromHex(QS.get("v")) : (QS.get("vote") || "");
+window.TV_STUDENT = !!(QS.get("v") || QS.get("vote"));
+let VID = RAW_VID.trim();
+// 메신저·한글에 붙여 넣으면 -- 가 — 로 바뀌거나 끝의 _ 가 빠지는 일이 있어 후보를 차례로 찾아봄
+function vidCandidates(raw){
+  const base = raw.trim().replace(/\s+/g, "");
+  const fixes = [base, base.replace(/[—―]/g, "--").replace(/[–‒−]/g, "-"), base.replace(/[—―–‒−]/g, "-")];
+  const out = [];
+  fixes.forEach(f => [f, f + "_", f.replace(/_+$/, ""), f.replace(/[.,)\]>'"]+$/, "")].forEach(x => { if (x && !/[.#$\[\]\/]/.test(x) && !out.includes(x)) out.push(x); }));
+  return out;
+}
+if (window.TV_STUDENT){
   q("#login").classList.add("hidden");
   q("#tvStudent").classList.remove("hidden");
   document.title = "투표";
-  let info = undefined, bal = {}, step = "class", cls = null, pick = null, done = lsGet("tv-voted-" + VID, "") === "1";
+  let info = undefined, bal = {}, step = "class", cls = null, pick = null, done = false;
   let otherTxt = "";
-  let ideaStep = "write", ideaN = Number(lsGet("tv-ideas-" + VID, "0")) || 0;
+  let ideaStep = "write", ideaN = 0;
   const IDEA_MAX = 3;
   const root = q("#tvStudent .tvs");
   const paint = () => {
     if (info === undefined){ root.innerHTML = `<p class="tvs-q">불러오는 중…</p>`; return; }
-    if (!info){ root.innerHTML = `<div class="tvs-done"><div class="big">🔍</div><h2>투표를 찾을 수 없어요</h2><p>주소를 다시 확인해 주세요.</p></div>`; return; }
+    if (!info){ root.innerHTML = `<div class="tvs-done"><div class="big">🔍</div><h2>투표를 찾을 수 없어요</h2><p>주소가 잘렸거나 바뀐 것 같아요.<br>선생님 화면의 <b>QR을 다시 찍거나</b>, <b>주소 복사</b>로 새 주소를 받아 주세요.<br>(투표가 지워졌을 수도 있어요)</p></div>`; return; }
     const v = { ...info, mode: "student" }, st = stats(v, bal), stu = isStu(info);
     const head = `${whoBadge(info, "tvs-grade")}<h1>${e(info.title)}</h1>${info.desc ? `<div class="tvs-desc">${e(info.desc)}</div>` : ""}`;
 
@@ -3253,6 +3269,20 @@ if (VID){
   if (!TVDEMO && !(firebaseConfig.apiKey && typeof firebase !== "undefined")){ info = null; paint(); }
   else {
     DB.init();
+    (async () => {
+      // 주소의 투표 번호가 메신저에서 바뀌었으면 맞는 번호를 찾아서 쓰기
+      let found = null;
+      for (const c of vidCandidates(RAW_VID)){
+        try { if (await DB.get(`${PUB}/${c}/info`)){ found = c; break; } } catch(x){}
+      }
+      if (!found){ info = null; return paint(); }
+      VID = found;
+      done = lsGet("tv-voted-" + VID, "") === "1";
+      ideaN = Number(lsGet("tv-ideas-" + VID, "0")) || 0;
+      listenVote();
+    })();
+  }
+  function listenVote(){
     DB.listen(`${PUB}/${VID}/info`, v => {
       const prev = info && info.status; info = v;
       if (v && prev && prev !== v.status){ step = "class"; cls = null; pick = null; }
