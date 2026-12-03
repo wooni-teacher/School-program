@@ -86,6 +86,7 @@
   .slot .w{display:inline-block;margin-top:4px;font-size:12.5px;font-weight:700;padding:1px 8px;border-radius:999px;background:var(--line-2);color:var(--ink-2)}
   .slot .w.low{background:var(--g1s);color:var(--g1)}
   .slot .w.high{background:var(--g5s);color:var(--g5)}
+  .slot .w.after{background:#fdeef5;color:#be185d}
   .slot .n{display:block;font-size:12.5px;color:var(--ink-3);margin-top:3px}
   tr.lunch-row th.slot{background:#f7f5ef}
   td.cell{padding:8px;height:92px;cursor:pointer;transition:background .12s;position:relative}
@@ -111,6 +112,16 @@
   .gc5{background:var(--g5s);border-color:var(--g5);color:#132f86}
   .gc6{background:var(--g6s);border-color:var(--g6);color:#43188a}
   .gc0{background:#e9e7e1;border-color:#3a3f46;color:#22262c}
+  .gc7{background:#e2e8f0;border-color:#334155;color:#1e293b}
+  .gc8{background:#fdeef5;border-color:#be185d;color:#831843}
+  .gc9{background:#f1f0ec;border-color:#78716c;color:#44403c}
+  td.cell.noclass{background:repeating-linear-gradient(135deg,#f3f1ec 0 8px,#faf9f6 8px 16px)}
+  td.cell.noclass .hint{color:#b3aea4}
+  .tgt-row{display:flex;flex-wrap:wrap;gap:6px;align-items:center;width:100%;margin-top:6px;padding-top:8px;border-top:1px dashed var(--line)}
+  .tgt-lab{font-size:14px;font-weight:700;color:var(--ink-3);margin-right:4px}
+  .seg.grades button.on.g7{background:#334155;border-color:#334155}
+  .seg.grades button.on.g8{background:#be185d;border-color:#be185d}
+  .seg.grades button.on.g9{background:#78716c;border-color:#78716c}
   .chip.multi{border-left-style:double;border-left-width:7px}
   .seg.grades button.on.g0{background:#3a3f46;border-color:#3a3f46}
   .slot-help{width:100%;color:var(--ink-3);font-size:14px;margin-top:2px}
@@ -616,6 +627,9 @@
       <span><span class="dot" style="background:var(--g4)"></span>4학년</span>
       <span><span class="dot" style="background:var(--g5)"></span>5학년</span>
       <span><span class="dot" style="background:var(--g6)"></span>6학년</span>
+      <span><span class="dot" style="background:#334155"></span>교직원</span>
+      <span><span class="dot" style="background:#be185d"></span>학부모</span>
+      <span><span class="dot" style="background:#78716c"></span>기타</span>
       <span><span class="dot" style="background:var(--danger-soft);box-shadow:inset 0 0 0 2px var(--danger)"></span>시간 겹침</span>
       <span><span class="dot" style="background:repeating-linear-gradient(135deg,#e4e1da 0 3px,#f6f4ef 3px 6px)"></span>수업 없음</span>
       <span><span class="dot" style="background:repeating-linear-gradient(135deg,#f6caca 0 3px,#fbf5f4 3px 6px)"></span>공휴일·휴업일</span>
@@ -662,7 +676,7 @@
     </div>
 
     <div class="field">
-      <label>학년</label>
+      <label>학년 · 대상</label>
       <div class="seg grades" id="fGrade"></div>
     </div>
 
@@ -826,8 +840,24 @@ const DEFAULT_CONFIG = {
 };
 const DOW = ["일","월","화","수","목","금","토"];
 const GRADES = [1,2,3,4,5,6];
+// 학년 말고 다른 대상: 예약에는 학년처럼 숫자로 저장 (7=교직원, 8=학부모, 9=기타)
+const TARGETS = { 7:"교직원", 8:"학부모", 9:"기타" };
+const TARGET_IDS = [7,8,9];
+const isTarget = g => Number(g) >= 7;
+// 방과 후 시간 — 저장된 설정에 없으면 한 번 넣어 줌 (관리자가 지우면 다시 생기지 않음)
+const AFTER_SLOTS = {
+  pa1: { label:"방과 후 1", start:"14:40", end:"15:20", who:"방과 후", avail:{g1:ALL,g2:ALL,g3:ALL,g4:ALL,g5:ALL,g6:ALL} },
+  pa2: { label:"방과 후 2", start:"15:30", end:"16:20", who:"방과 후", avail:{g1:ALL,g2:ALL,g3:ALL,g4:ALL,g5:ALL,g6:ALL} }
+};
+function withAfterSchool(c){
+  if (!c || c.afterSchoolV1) return c;
+  c.slots = c.slots || {};
+  Object.entries(AFTER_SLOTS).forEach(([id, sl]) => { if (!c.slots[id]) c.slots[id] = JSON.parse(JSON.stringify(sl)); });
+  c.afterSchoolV1 = true;
+  return c;
+}
 
-let cfg = clone(DEFAULT_CONFIG);
+let cfg = withAfterSchool(clone(DEFAULT_CONFIG));
 function clone(o){ return JSON.parse(JSON.stringify(o)); }
 
 /* ── 설정 읽기 도우미 ── */
@@ -838,6 +868,7 @@ const slotById = id => { const s = (cfg.slots||{})[id]; return s ? {id, ...s} : 
 const roomName = id => ((cfg.rooms||{})[id]||{}).name || "(삭제된 특별실)";
 function slotsFor(grade, dow){
   if (dow < 1 || dow > 5) return [];
+  if (isTarget(grade)) return slotList().map(s => s.id);   // 교직원·학부모·기타는 모든 시간
   if (Number(grade) === 0) return slotList().filter(s => GRADES.some(g => String((s.avail||{})["g"+g]||"").includes(String(dow)))).map(s => s.id);
   return slotList().filter(s => String((s.avail||{})["g"+grade]||"").includes(String(dow))).map(s => s.id);
 }
@@ -850,7 +881,7 @@ function gradeRangeText(gs, allText = ""){
   return gs.join("·") + "학년";
 }
 function slotGrades(s){ return GRADES.filter(g => ((s.avail||{})["g"+g]||"").length); }
-function slotBadgeClass(s){ const gs = slotGrades(s); if (!gs.length || gs.length === 6) return ""; if (gs.every(g => g <= 2)) return "low"; if (gs.every(g => g >= 3)) return "high"; return ""; }
+function slotBadgeClass(s){ if (/^pa/.test(s.id) || /방과/.test(s.who || "")) return "after"; const gs = slotGrades(s); if (!gs.length || gs.length === 6) return ""; if (gs.every(g => g <= 2)) return "low"; if (gs.every(g => g >= 3)) return "high"; return ""; }
 function slotWho(s){ return s.who || gradeRangeText(slotGrades(s), "전 학년") || "수업 없음"; }
 function daysText(str){
   const d = String(str||"").split("").map(Number).sort();
@@ -941,7 +972,7 @@ const store = {
     if (DEMO){
       const load = () => {
         try { data = JSON.parse(localStorage.getItem("tbs-demo") || "{}"); } catch(e){ data = {}; }
-        try { const c = JSON.parse(localStorage.getItem("tbs-demo-cfg") || "null"); cfg = c && c.rooms ? c : clone(DEFAULT_CONFIG); } catch(e){ cfg = clone(DEFAULT_CONFIG); }
+        try { const c = JSON.parse(localStorage.getItem("tbs-demo-cfg") || "null"); cfg = withAfterSchool(c && c.rooms ? c : clone(DEFAULT_CONFIG)); } catch(e){ cfg = withAfterSchool(clone(DEFAULT_CONFIG)); }
         try { reqs = JSON.parse(localStorage.getItem("tbs-demo-req") || "{}"); } catch(e){ reqs = {}; }
         cb();
       };
@@ -950,7 +981,7 @@ const store = {
       return;
     }
     const h1 = ref.on("value", s => { data = s.val() || {}; cb(); }, () => toast("연결이 끊겼어요. 다시 로그인해 주세요."));
-    const h2 = cfgRef.on("value", s => { const c = s.val(); cfg = c && c.rooms && c.slots ? c : clone(DEFAULT_CONFIG); cb(); });
+    const h2 = cfgRef.on("value", s => { const c = s.val(); cfg = withAfterSchool(c && c.rooms && c.slots ? c : clone(DEFAULT_CONFIG)); cb(); });
     const h3 = reqRef.on("value", s => { reqs = s.val() || {}; cb(); }, () => {});
     unsubs.push(() => ref.off("value", h1), () => cfgRef.off("value", h2), () => reqRef.off("value", h3));
   },
@@ -1035,10 +1066,16 @@ let curRoom = null;
 let curMon = mondayOf(new Date());
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
-const gradeName = g => Number(g) === 0 ? "전 학년" : `${g}학년`;
+const gradeName = g => Number(g) === 0 ? "전 학년" : TARGETS[g] || `${g}학년`;
 // 예약의 학년 목록: grades("34" 처럼 여러 학년) 또는 grade(한 학년, 0 = 전 학년)
 const gradesOfRec = it => it.grades ? String(it.grades).split("").map(Number) : [Number(it.grade)];
-const gradesLabel = gs => gs.length === 1 ? gradeName(gs[0]) : gs.join("·") + "학년";
+const gradesLabel = gs => {
+  const gr = gs.filter(g => g >= 1 && g <= 6), parts = [];
+  if (gs.includes(0)) parts.push("전 학년");
+  if (gr.length) parts.push(gr.length === 1 ? `${gr[0]}학년` : gr.join("·") + "학년");
+  gs.filter(isTarget).forEach(g => parts.push(TARGETS[g]));
+  return parts.join("·") || "-";
+};
 const whoText = it => `${gradesLabel(gradesOfRec(it))}${it.cls ? " " + esc(it.cls) : ""}`;
 
 function render(){
@@ -1076,7 +1113,7 @@ function render(){
       const isToday = date === today;
       const hol = holidayOf(date);
       if (hol && !items.length){ h += `<td class="cell none hol"><span class="hint">${esc(hol)}</span></td>`; return; }
-      if (!allowed.length && !items.length){ h += `<td class="cell none"><span class="hint">수업 없음</span></td>`; return; }
+      if (!allowed.length && !items.length){ h += `<td class="cell noclass ${isToday?"today":""}" data-date="${date}" data-slot="${s.id}"><span class="hint">수업 없음</span><span class="plus">+</span></td>`; return; }
       const conflict = items.some(it => bad.has(it.id));
       h += `<td class="cell ${conflict?"conflict":""} ${isToday?"today":""}" data-date="${date}" data-slot="${s.id}">`;
       if (conflict) h += `<span class="warn">⚠ 시간 겹침</span>`;
@@ -1123,8 +1160,9 @@ function groupIdsOf(id){
   return Object.keys(data).filter(k => data[k].group === v.group);
 }
 function groupSlotLabel(ids){
-  const labels = slotList().filter(s => ids.some(k => data[k] && data[k].slot === s.id)).map(s => s.label.replace("교시",""));
-  return labels.length > 1 ? labels.join("·") + "교시" : "";
+  const labels = slotList().filter(s => ids.some(k => data[k] && data[k].slot === s.id)).map(s => s.label);
+  if (labels.length < 2) return "";
+  return labels.every(l => /교시$/.test(l)) ? labels.map(l => l.replace("교시","")).join("·") + "교시" : labels.join("·");
 }
 // 같은 반복 예약에 속한 예약 id들 (fromDate가 있으면 그 날짜부터)
 function seriesIds(series, fromDate){
@@ -1182,7 +1220,8 @@ function drawForm(){
   const editing = editIds.length > 0;
   $("fRoom").innerHTML = roomList().map(r => `<button type="button" class="${form.room===r.id?"on":""}" data-v="${r.id}">${esc(r.name)}</button>`).join("");
   $("fGrade").innerHTML = [0, ...GRADES].map(g => `<button type="button" class="g${g} ${form.grades.includes(g)?"on":""}" data-v="${g}">${gradeName(g)}</button>`).join("") +
-    `<div class="slot-help">여러 학년을 함께 고를 수 있어요 (예: 3·4학년 합동 수업). 다시 누르면 빠져요.</div>`;
+    `<div class="tgt-row"><span class="tgt-lab">대상</span>${TARGET_IDS.map(g => `<button type="button" class="g${g} ${form.grades.includes(g)?"on":""}" data-v="${g}">${g === 7 ? "👩‍🏫 " : g === 8 ? "👪 " : "🏷️ "}${gradeName(g)}</button>`).join("")}</div>` +
+    `<div class="slot-help">여러 학년을 함께 고를 수 있어요 (예: 3·4학년 합동 수업). 학생이 아니면 <b>교직원·학부모·기타</b>를 고르세요. 다시 누르면 빠져요.</div>`;
 
   const dow = form.date ? parse(form.date).getDay() : -1;
   // 반복 요일이 여러 개면 그 요일들 중 하나라도 수업이 있는 교시를 모두 보여 줌
@@ -1190,7 +1229,7 @@ function drawForm(){
   const avail = hasGrade() ? slotList().map(s => s.id).filter(id => dows.some(d => availFor(form.grades, d).includes(id))) : [];
   if (hasGrade()) form.slots = form.slots.filter(id => avail.includes(id));
   if (!hasGrade()){
-    $("fSlot").innerHTML = `<div class="msg info" style="margin:0">학년을 먼저 골라 주세요. 학년·요일에 맞는 교시만 보여요.</div>`;
+    $("fSlot").innerHTML = `<div class="msg info" style="margin:0">학년이나 대상(교직원·학부모 등)을 먼저 골라 주세요. 학년·요일에 맞는 시간만 보여요.</div>`;
   } else if (form.repeat === "none" && holidayOf(form.date) && !editIds.length){
     $("fSlot").innerHTML = `<div class="msg info" style="margin:0">${md(parse(form.date))}은(는) <b>${esc(holidayOf(form.date))}</b>(휴일)이라 예약할 수 없어요.</div>`;
     form.slots = [];
@@ -1268,11 +1307,11 @@ $("fRoom").onclick = e => { const b = e.target.closest("button"); if (b){ form.r
 $("fGrade").onclick = e => {
   const b = e.target.closest("button"); if (!b) return;
   const g = +b.dataset.v;
-  if (g === 0) form.grades = form.grades.includes(0) ? [] : [0];          // 전 학년은 단독
-  else {
-    const cur = form.grades.filter(x => x !== 0);
-    form.grades = (cur.includes(g) ? cur.filter(x => x !== g) : [...cur, g]).sort((a,b) => a-b);
-  }
+  const tg = form.grades.filter(isTarget), gr = form.grades.filter(x => !isTarget(x));
+  if (isTarget(g)) form.grades = [...gr, ...(tg.includes(g) ? tg.filter(x => x !== g) : [...tg, g])];   // 대상은 따로 켜고 끄기
+  else if (g === 0) form.grades = [...(gr.includes(0) ? [] : [0]), ...tg];                              // 전 학년은 학년 중 단독
+  else { const cur = gr.filter(x => x !== 0); form.grades = [...(cur.includes(g) ? cur.filter(x => x !== g) : [...cur, g]), ...tg]; }
+  form.grades.sort((a,b) => a-b);
   drawForm();
 };
 $("fSlot").onclick = e => {
@@ -1635,7 +1674,7 @@ $("aSave").onclick = async () => {
     if (toMin(s.end) <= toMin(s.start)) return aMsg(`'${s.label}'의 끝 시각이 시작 시각보다 늦어야 해요`);
   }
   // 정리해서 저장
-  const clean = { rooms:{}, slots:{}, updatedAt: Date.now() };
+  const clean = { rooms:{}, slots:{}, updatedAt: Date.now(), afterSchoolV1: true };   // 방과 후를 지웠으면 다시 넣지 않음
   const hols = {}; Object.entries(draft.holidays || {}).forEach(([d,n]) => { if (/^\d{4}-\d{2}-\d{2}$/.test(d) && String(n).trim()) hols[d] = String(n).trim().slice(0,30); });
   if (Object.keys(hols).length) clean.holidays = hols;
   Object.entries(draft.rooms).forEach(([id,r]) => clean.rooms[id] = { name: String(r.name).trim(), order: Number(r.order)||0 });
@@ -2068,6 +2107,10 @@ $("chatLog").onclick = e => {
    사이트 업데이트 내역 — 새로 바꿀 때마다 맨 위에 추가하세요
    ════════════════════════════════════════════════ */
 const CHANGELOG = [
+  { v:"2026-12-03", title:"방과 후 시간 · 교직원·학부모 예약", date:"2026-12-03", items:[
+    "특별실 예약에 <b>방과 후 1 (14:40~15:20)</b>, <b>방과 후 2 (15:30~16:20)</b> 시간이 생겼어요.",
+    "예약할 때 학년 말고 <b>교직원 · 학부모 · 기타</b>도 고를 수 있어요. (예: 교직원 연수, 학부모 공개수업·상담)",
+    "수업이 없는 칸(빗금)도 교직원·학부모 예약은 눌러서 할 수 있어요." ]},
   { v:"2026-12-01", title:"투표 링크 고침", date:"2026-12-01", items:[
     "메신저·한글에 붙여 넣은 투표 주소가 바뀌어 ‘투표를 찾을 수 없어요’가 뜨던 문제를 고쳤어요.",
     "투표 창의 <b>주소 복사</b>·QR이 새 주소로 바뀌었어요. 이미 나눠 준 주소도 웬만하면 찾아서 열려요." ]},
